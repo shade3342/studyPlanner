@@ -276,9 +276,9 @@
 
         <!-- Upcoming Schedule Preview Card -->
         <div class="bg-white rounded-2xl shadow-sm border border-stone-200/80 p-4 sm:p-5">
-          <div class="flex items-center justify-between mb-3">
-            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-              <i data-lucide="calendar-range" class="w-4 h-4 text-slate-500"></i>
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-3">
+            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5 whitespace-nowrap">
+              <i data-lucide="calendar-range" class="w-4 h-4 text-slate-500 shrink-0"></i>
               <span>다가오는 공부 스케줄</span>
             </h3>
             <span class="text-[11px] text-slate-400">미루기 시 아래 일정이 하루씩 밀려요</span>
@@ -494,8 +494,61 @@
         return `${y}-${m}-${d}`;
       }
 
+      function normalizeDateKey(raw) {
+        if (!raw) return '';
+        const s = String(raw).trim();
+        if (!s) return '';
+        const isoMatch = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:$|[^0-9])/);
+        if (isoMatch && !s.includes('T')) {
+          return `${isoMatch[1]}-${String(Number(isoMatch[2])).padStart(2, '0')}-${String(Number(isoMatch[3])).padStart(2, '0')}`;
+        }
+        const parsed = new Date(s);
+        if (!isNaN(parsed.getTime())) {
+          return formatDateKey(parsed);
+        }
+        return '';
+      }
+
+      function normalizeDataset(rawData) {
+        const safeChildren = Array.isArray(rawData && rawData.children) ? rawData.children.map(c => ({
+          id: String(c.id || ('child_' + Date.now().toString(36))),
+          name: String(c.name || '아이'),
+          grade: String(c.grade || ''),
+          color: String(c.color || 'bg-indigo-500'),
+          lastSavedAt: c.lastSavedAt ? String(c.lastSavedAt) : null
+        })) : [];
+
+        const safeTasks = Array.isArray(rawData && rawData.tasks) ? rawData.tasks.map(t => {
+          const normDate = normalizeDateKey(t.date) || formatDateKey(new Date());
+          const normShifted = t.shiftedFrom ? (normalizeDateKey(t.shiftedFrom) || null) : null;
+          return {
+            id: String(t.id || uid()),
+            childId: String(t.childId || (safeChildren[0] ? safeChildren[0].id : 'child_1')),
+            date: normDate,
+            subject: String(t.subject || 'etc'),
+            title: String(t.title || ''),
+            memo: String(t.memo || ''),
+            done: t.done === true || t.done === 'TRUE' || t.done === 'true',
+            childNote: String(t.childNote || ''),
+            shiftedFrom: normShifted
+          };
+        }) : [];
+
+        const safeLogs = Array.isArray(rawData && rawData.postponeLogs) ? rawData.postponeLogs.map(l => ({
+          childId: String(l.childId || ''),
+          fromDate: normalizeDateKey(l.fromDate) || formatDateKey(new Date()),
+          cascade: l.cascade === true || l.cascade === 'TRUE' || l.cascade === 'true',
+          movedCount: Number(l.movedCount) || 0,
+          subject: l.subject ? String(l.subject) : 'all',
+          at: String(l.at || '')
+        })) : [];
+
+        return { children: safeChildren, tasks: safeTasks, postponeLogs: safeLogs };
+      }
+
       function parseDateKey(key) {
-        const [y, m, d] = key.split('-').map(Number);
+        const norm = normalizeDateKey(key) || formatDateKey(new Date());
+        const [y, m, d] = norm.split('-').map(Number);
         return new Date(y, m - 1, d);
       }
 
@@ -561,8 +614,8 @@
           const raw = localStorage.getItem(STORAGE_KEY);
           if (raw) {
             const parsed = JSON.parse(raw);
-            if (parsed && Array.isArray(parsed.children) && Array.isArray(parsed.tasks)) {
-              return parsed;
+            if (parsed && Array.isArray(parsed.children) && Array.isArray(parsed.tasks) && parsed.children.length > 0) {
+              return normalizeDataset(parsed);
             }
           }
         } catch (e) {
@@ -660,11 +713,7 @@
           const json = await res.json();
           if (!json || !json.ok || !json.data) throw new Error((json && json.error) || 'Load failed');
           if (Array.isArray(json.data.children) && json.data.children.length > 0 && Array.isArray(json.data.tasks)) {
-            data = {
-              children: json.data.children,
-              tasks: json.data.tasks,
-              postponeLogs: Array.isArray(json.data.postponeLogs) ? json.data.postponeLogs : []
-            };
+            data = normalizeDataset(json.data);
             if (!data.children.some(c => c.id === activeChildId)) {
               activeChildId = data.children[0].id;
             }
@@ -1149,7 +1198,7 @@
             <button type="button" data-jump-date="${dKey}"
               class="w-full text-left flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border transition-colors ${isCurrent ? 'bg-stone-100/90 border-stone-300' : 'bg-stone-50/50 border-stone-100 hover:bg-stone-100/70'}">
               <div class="flex items-center gap-2.5 min-w-0">
-                <span class="text-xs font-bold shrink-0 w-16 ${isCurrent ? 'text-indigo-700' : 'text-slate-700'}">${formatShortDate(dKey)}</span>
+                <span class="text-xs font-bold shrink-0 whitespace-nowrap min-w-[4.25rem] ${isCurrent ? 'text-indigo-700' : 'text-slate-700'}">${formatShortDate(dKey)}</span>
                 <span class="text-xs text-slate-600 truncate">${escapeHtml(titles)}</span>
               </div>
               <span class="text-[11px] font-semibold shrink-0 px-2 py-0.5 rounded-full ${doneCount === items.length ? 'bg-emerald-100 text-emerald-700' : 'bg-white border border-stone-200 text-slate-600'}">
@@ -1719,7 +1768,7 @@
           if (!parsed || !Array.isArray(parsed.children) || !Array.isArray(parsed.tasks) || parsed.children.length === 0) {
             throw new Error('Invalid schema');
           }
-          data = parsed;
+          data = normalizeDataset(parsed);
           activeChildId = data.children[0].id;
           resetChildDraft();
           saveData(data);
