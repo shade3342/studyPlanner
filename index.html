@@ -1,0 +1,1613 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>우리집 공부 달력 — 엄마·아이 진도 공유 플래너</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F6F5F0;
+      color: #1E293B;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .calendar-cell {
+      transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .calendar-cell:active {
+      transform: scale(0.96);
+    }
+    .task-card {
+      transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .modal-backdrop {
+      animation: fadeIn 0.16s ease-out;
+    }
+    .modal-panel {
+      animation: slideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(14px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes pulseRing {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+    }
+    .unsaved-pulse {
+      animation: pulseRing 1.8s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- App Shell -->
+  <div id="app" class="max-w-5xl mx-auto px-3 sm:px-6 pb-16 pt-3 sm:pt-6">
+
+    <!-- Top Header -->
+    <header class="bg-white rounded-2xl shadow-sm border border-stone-200/80 px-4 py-3 mb-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <!-- Brand -->
+        <div class="flex items-center gap-2.5">
+          <div id="brand-badge" class="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-sm bg-indigo-600 transition-colors">
+            <i data-lucide="book-open-check" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 leading-tight">우리집 공부 달력</h1>
+            <p id="mode-subtitle" class="text-xs text-slate-500">엄마 모드 · 오늘 공부 분량을 배정하고 진도를 확인해요</p>
+          </div>
+        </div>
+
+        <!-- Role Switcher + Sync Button -->
+        <div class="flex items-center gap-2">
+          <div class="inline-flex bg-stone-100 p-1 rounded-xl border border-stone-200/70" role="tablist" aria-label="역할 선택">
+            <button id="btn-mode-mom" type="button" role="tab" aria-selected="true"
+              class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-indigo-600 text-white shadow-sm">
+              <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+              <span>엄마</span>
+            </button>
+            <button id="btn-mode-child" type="button" role="tab" aria-selected="false"
+              class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:text-slate-900">
+              <i data-lucide="smile" class="w-3.5 h-3.5"></i>
+              <span>아이</span>
+            </button>
+          </div>
+          <button id="btn-open-sync" type="button" title="동기화 및 백업 설정"
+            class="p-2 rounded-xl border border-stone-200 text-slate-600 hover:bg-stone-50 hover:text-slate-900 transition-colors">
+            <i data-lucide="cloud" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Child Selector Row -->
+      <div class="mt-3 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+        <div id="child-tabs" class="flex flex-wrap items-center gap-1.5"></div>
+        <div class="flex items-center gap-2 text-xs text-slate-500">
+          <span id="sync-status-text" class="inline-flex items-center gap-1 bg-stone-50 border border-stone-200/70 px-2.5 py-1 rounded-full">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span>로컬 저장됨</span>
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Responsive Grid -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+      <!-- Left Column: Monthly Summary + Calendar -->
+      <section class="lg:col-span-5 space-y-4">
+        <!-- Quick Progress Summary Strip -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="bg-white rounded-2xl p-3 border border-stone-200/80 shadow-sm">
+            <p class="text-[11px] font-medium text-slate-500">이번 달 완료율</p>
+            <p id="stat-month-rate" class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">0%</p>
+            <div class="w-full h-1.5 bg-stone-100 rounded-full mt-1.5 overflow-hidden">
+              <div id="stat-month-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl p-3 border border-stone-200/80 shadow-sm">
+            <p class="text-[11px] font-medium text-slate-500">오늘 공부</p>
+            <p id="stat-today-count" class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">0/0</p>
+            <p id="stat-today-label" class="text-[11px] text-slate-400 mt-1 truncate">일정 없음</p>
+          </div>
+          <div class="bg-white rounded-2xl p-3 border border-stone-200/80 shadow-sm">
+            <p class="text-[11px] font-medium text-slate-500">미루기 횟수</p>
+            <p id="stat-postpone-count" class="text-lg sm:text-xl font-bold text-amber-600 mt-0.5">0회</p>
+            <p class="text-[11px] text-slate-400 mt-1 truncate">이번 달 기준</p>
+          </div>
+        </div>
+
+        <!-- Calendar Card -->
+        <div class="bg-white rounded-2xl shadow-sm border border-stone-200/80 p-4">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-1.5">
+              <button id="btn-prev-month" type="button" aria-label="이전 달"
+                class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-slate-600 transition-colors">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              </button>
+              <h2 id="calendar-month-title" class="text-base font-bold text-slate-900 min-w-[104px] text-center">2026년 12월</h2>
+              <button id="btn-next-month" type="button" aria-label="다음 달"
+                class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-slate-600 transition-colors">
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <button id="btn-go-today" type="button"
+              class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-slate-700 transition-colors">
+              오늘
+            </button>
+          </div>
+
+          <!-- Weekday Headers -->
+          <div class="grid grid-cols-7 text-center text-[11px] font-semibold mb-1.5">
+            <div class="text-rose-500 py-1">일</div>
+            <div class="text-slate-500 py-1">월</div>
+            <div class="text-slate-500 py-1">화</div>
+            <div class="text-slate-500 py-1">수</div>
+            <div class="text-slate-500 py-1">목</div>
+            <div class="text-slate-500 py-1">금</div>
+            <div class="text-blue-500 py-1">토</div>
+          </div>
+
+          <!-- Calendar Days Grid -->
+          <div id="calendar-grid" class="grid grid-cols-7 gap-1"></div>
+
+          <!-- Legend -->
+          <div class="mt-3 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+            <div class="flex items-center gap-3">
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>완료</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>진행중</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-indigo-400"></span>예정</span>
+            </div>
+            <span class="text-slate-400">날짜를 눌러 진도 확인</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Selected Date Tasks + Actions -->
+      <section class="lg:col-span-7 space-y-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-stone-200/80 overflow-hidden">
+          <!-- Selected Date Header -->
+          <div id="day-header" class="px-4 sm:px-5 py-4 border-b border-stone-100 bg-indigo-50/50 transition-colors">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 id="selected-date-title" class="text-lg font-bold text-slate-900">11월 30일 (월)</h2>
+                  <span id="selected-date-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">오늘</span>
+                </div>
+                <p id="selected-date-meta" class="text-xs text-slate-500 mt-0.5">공부 3건 · 완료 1건</p>
+              </div>
+
+              <!-- Postpone Button -->
+              <button id="btn-postpone-day" type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+                <i data-lucide="calendar-arrow-up" class="w-4 h-4"></i>
+                <span>다음날로 미루기</span>
+              </button>
+            </div>
+
+            <!-- Postpone Notice Banner (when this date was shifted) -->
+            <div id="shifted-notice" class="hidden mt-2.5 text-xs bg-amber-50 border border-amber-200/80 text-amber-800 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+              <span class="flex items-center gap-1.5">
+                <i data-lucide="info" class="w-3.5 h-3.5 shrink-0"></i>
+                <span id="shifted-notice-text">이전 날짜에서 미루기된 일정이 포함되어 있어요.</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Mom Mode: Quick Add Task Form -->
+          <div id="mom-add-panel" class="p-4 sm:p-5 border-b border-stone-100 bg-stone-50/60">
+            <form id="form-add-task" class="space-y-3">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-indigo-600"></i>
+                  <span>이 날 공부 분량 내려주기</span>
+                </label>
+                <span class="text-[11px] text-slate-400">저장 즉시 아이 앱에 표시돼요</span>
+              </div>
+
+              <!-- Subject Pills -->
+              <div id="subject-pills" class="flex flex-wrap gap-1.5"></div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <input id="input-task-title" type="text" required maxlength="60"
+                  placeholder="예: 쎈 수학 3단원 p.42~45 풀기"
+                  class="sm:col-span-7 w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+                <input id="input-task-memo" type="text" maxlength="80"
+                  placeholder="엄마 메모 (선택: 오답노트까지)"
+                  class="sm:col-span-5 w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                  <input id="input-repeat-days" type="checkbox" class="rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span>연속 3일치로 한 번에 배정</span>
+                </label>
+                <button type="submit"
+                  class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                  <span>공부 배정하기</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Task List Area -->
+          <div class="p-4 sm:p-5">
+            <div id="task-list" class="space-y-2.5"></div>
+
+            <!-- Child Mode: Save Progress Bar -->
+            <div id="child-save-bar" class="hidden mt-4 pt-4 border-t border-stone-100">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-2 text-xs text-slate-600">
+                  <i data-lucide="sparkles" class="w-4 h-4 text-emerald-500 shrink-0"></i>
+                  <span id="child-save-hint">공부를 끝낸 항목을 체크하고 저장 버튼을 눌러주세요!</span>
+                </div>
+                <button id="btn-save-progress" type="button"
+                  class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition-all">
+                  <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                  <span>진도 저장하고 엄마에게 알리기</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Mom Mode: Child Sync Info Footer -->
+            <div id="mom-progress-footer" class="mt-4 pt-3.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span id="mom-last-saved" class="flex items-center gap-1.5">
+                <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400"></i>
+                <span>아이 마지막 저장 기록 없음</span>
+              </span>
+              <button id="btn-undo-postpone-inline" type="button"
+                class="hidden text-indigo-600 hover:text-indigo-800 font-semibold inline-flex items-center gap-1">
+                <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                <span>방금 미루기 되돌리기</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Upcoming Schedule Preview Card -->
+        <div class="bg-white rounded-2xl shadow-sm border border-stone-200/80 p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+              <i data-lucide="calendar-range" class="w-4 h-4 text-slate-500"></i>
+              <span>다가오는 공부 스케줄</span>
+            </h3>
+            <span class="text-[11px] text-slate-400">미루기 시 아래 일정이 하루씩 밀려요</span>
+          </div>
+          <div id="upcoming-list" class="space-y-2"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Postpone Confirmation Modal -->
+  <div id="modal-postpone" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 p-3 sm:p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden modal-panel">
+      <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between bg-amber-50/70">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+            <i data-lucide="calendar-arrow-up" class="w-4 h-4"></i>
+          </div>
+          <h3 class="text-base font-bold text-slate-900">다음날로 미루기</h3>
+        </div>
+        <button id="btn-close-postpone" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-stone-100">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <p id="postpone-summary" class="text-sm text-slate-700 leading-relaxed"></p>
+
+        <!-- Cascade Preview List -->
+        <div class="bg-stone-50 rounded-xl border border-stone-200/80 p-3 space-y-1.5 max-h-48 overflow-y-auto">
+          <p class="text-[11px] font-semibold text-slate-500 mb-1">변경될 스케줄 미리보기 (모든 이후 일정 +1일)</p>
+          <div id="postpone-preview-rows" class="space-y-1.5 text-xs"></div>
+        </div>
+
+        <label class="flex items-start gap-2 text-xs text-slate-600 bg-indigo-50/60 border border-indigo-100 rounded-xl p-3 cursor-pointer">
+          <input id="chk-cascade-shift" type="checkbox" checked class="mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+          <span>
+            <strong class="text-slate-800 block">이후 예정된 스케줄도 모두 하루씩 밀기</strong>
+            체크하면 오늘 이후 잡혀 있는 공부 일정이 겹치지 않도록 전부 +1일씩 이동해요.
+          </span>
+        </label>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button id="btn-cancel-postpone" type="button"
+            class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-stone-100 transition-colors">
+            취소
+          </button>
+          <button id="btn-confirm-postpone" type="button"
+            class="px-4 py-2 rounded-xl text-sm font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors">
+            하루 미루기 적용
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Child Modal -->
+  <div id="modal-add-child" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 p-3 sm:p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden modal-panel">
+      <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">아이 프로필 추가</h3>
+        <button id="btn-close-add-child" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-stone-100">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="form-add-child" class="p-5 space-y-4">
+        <div>
+          <label for="input-child-name" class="block text-xs font-semibold text-slate-700 mb-1">이름 / 애칭</label>
+          <input id="input-child-name" type="text" required maxlength="15" placeholder="예: 지우"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+        </div>
+        <div>
+          <label for="input-child-grade" class="block text-xs font-semibold text-slate-700 mb-1">학년 / 메모</label>
+          <input id="input-child-grade" type="text" maxlength="15" placeholder="예: 초3"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button id="btn-cancel-add-child" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-stone-100">취소</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white">추가하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Sync / Data Backup Modal -->
+  <div id="modal-sync" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 p-3 sm:p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden modal-panel">
+      <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="cloud" class="w-4 h-4 text-indigo-600"></i>
+          <h3 class="text-base font-bold text-slate-900">데이터 동기화 & 백업</h3>
+        </div>
+        <button id="btn-close-sync" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-stone-100">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 text-sm max-h-[80vh] overflow-y-auto">
+        <!-- Google Sheets Backend Connection -->
+        <div class="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="font-bold text-emerald-900 text-xs flex items-center gap-1.5">
+              <i data-lucide="table-2" class="w-3.5 h-3.5 text-emerald-700"></i>
+              <span>구글 스프레드시트 백엔드 연결</span>
+            </p>
+            <span id="modal-sheet-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-slate-600">미연결</span>
+          </div>
+          <p class="text-[11px] text-emerald-900/80 leading-relaxed">
+            드라이브의 <strong>우리집 공부 달력 DB</strong>에서 Apps Script 웹 앱을 배포한 뒤 생성된 URL을 붙여넣으면, 엄마와 아이 폰이 실시간으로 같은 시트를 공유해요.
+          </p>
+          <input id="input-sheet-url" type="url"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            class="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" />
+          <div class="flex flex-wrap gap-2">
+            <button id="btn-connect-sheet" type="button"
+              class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>연결 & 불러오기</span>
+            </button>
+            <button id="btn-push-sheet" type="button"
+              class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-50 text-xs font-semibold transition-colors">
+              <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+              <span>시트에 저장</span>
+            </button>
+            <button id="btn-disconnect-sheet" type="button"
+              class="hidden inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-stone-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 text-xs font-semibold transition-colors">
+              <span>해제</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-export-json" type="button"
+            class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-stone-200 hover:bg-stone-50 text-xs font-semibold text-slate-700">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>데이터 복사 (JSON)</span>
+          </button>
+          <button id="btn-reset-demo" type="button"
+            class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            <span>샘플 데이터 초기화</span>
+          </button>
+        </div>
+
+        <div>
+          <label for="input-import-json" class="block text-xs font-semibold text-slate-700 mb-1">JSON 데이터 불러오기 (다른 기기에서 복사한 값 붙여넣기)</label>
+          <textarea id="input-import-json" rows="3" placeholder='{"children": [...], "tasks": [...]}'
+            class="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30"></textarea>
+          <button id="btn-import-json" type="button"
+            class="mt-2 w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition-colors">
+            데이터 적용하기
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'mom_kids_study_planner_v1';
+      const SHEET_API_URL_KEY = 'mom_kids_study_sheet_url_v1';
+
+      const SUBJECTS = [
+        { id: 'math', label: '수학', bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', dot: 'bg-blue-500' },
+        { id: 'korean', label: '국어', bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200', dot: 'bg-rose-500' },
+        { id: 'english', label: '영어', bg: 'bg-violet-50', text: 'text-violet-700', border: 'border-violet-200', dot: 'bg-violet-500' },
+        { id: 'science', label: '과학', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', dot: 'bg-emerald-500' },
+        { id: 'reading', label: '독서', bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-200', dot: 'bg-amber-500' },
+        { id: 'etc', label: '기타', bg: 'bg-stone-100', text: 'text-slate-700', border: 'border-stone-200', dot: 'bg-slate-400' }
+      ];
+
+      const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
+      // Date Helpers (local YYYY-MM-DD, no timezone drift)
+      function formatDateKey(dateObj) {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const d = String(dateObj.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      function parseDateKey(key) {
+        const [y, m, d] = key.split('-').map(Number);
+        return new Date(y, m - 1, d);
+      }
+
+      function addDays(dateKey, delta) {
+        const dt = parseDateKey(dateKey);
+        dt.setDate(dt.getDate() + delta);
+        return formatDateKey(dt);
+      }
+
+      function formatKoreanDate(dateKey) {
+        const dt = parseDateKey(dateKey);
+        return `${dt.getMonth() + 1}월 ${dt.getDate()}일 (${WEEKDAYS_KO[dt.getDay()]})`;
+      }
+
+      function formatShortDate(dateKey) {
+        const dt = parseDateKey(dateKey);
+        return `${dt.getMonth() + 1}/${dt.getDate()}(${WEEKDAYS_KO[dt.getDay()]})`;
+      }
+
+      function uid() {
+        return 't_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+      }
+
+      const TODAY_KEY = formatDateKey(new Date());
+
+      function createSeedData() {
+        return {
+          children: [
+            { id: 'child_1', name: '민준', grade: '초5', color: 'bg-indigo-500', lastSavedAt: null },
+            { id: 'child_2', name: '서연', grade: '초2', color: 'bg-rose-500', lastSavedAt: null }
+          ],
+          tasks: [
+            // 민준: 어제 (완료)
+            { id: uid(), childId: 'child_1', date: addDays(TODAY_KEY, -1), subject: 'math', title: '쎈 수학 3단원 p.38~41', memo: '풀이 과정 깔끔하게 적기', done: true, childNote: '다 풀었어요!', shiftedFrom: null },
+            { id: uid(), childId: 'child_1', date: addDays(TODAY_KEY, -1), subject: 'english', title: '영단어 Day 13 암기 20개', memo: '발음 들으면서 쓰기', done: true, childNote: '', shiftedFrom: null },
+            // 민준: 오늘 (1개 완료, 2개 미완료)
+            { id: uid(), childId: 'child_1', date: TODAY_KEY, subject: 'math', title: '쎈 수학 3단원 p.42~45', memo: '틀린 문제 별표 쳐두기', done: true, childNote: '12번만 헷갈려요', shiftedFrom: null },
+            { id: uid(), childId: 'child_1', date: TODAY_KEY, subject: 'korean', title: '국어 독해력 2지문 풀기', memo: '핵심 문장 밑줄 긋기', done: false, childNote: '', shiftedFrom: null },
+            { id: uid(), childId: 'child_1', date: TODAY_KEY, subject: 'english', title: '영단어 Day 14 암기 20개', memo: '저녁 먹기 전에 테스트', done: false, childNote: '', shiftedFrom: null },
+            // 민준: 내일 (+1일)
+            { id: uid(), childId: 'child_1', date: addDays(TODAY_KEY, 1), subject: 'math', title: '쎈 수학 오답노트 정리', memo: '어제 별표 친 문제 다시 풀기', done: false, childNote: '', shiftedFrom: null },
+            { id: uid(), childId: 'child_1', date: addDays(TODAY_KEY, 1), subject: 'science', title: '과학 실험관찰 4단원 예습', memo: '', done: false, childNote: '', shiftedFrom: null },
+            // 민준: 모레 (+2일)
+            { id: uid(), childId: 'child_1', date: addDays(TODAY_KEY, 2), subject: 'english', title: '영어 리딩 Unit 5 소리내어 읽기', memo: '3번 반복', done: false, childNote: '', shiftedFrom: null },
+            { id: uid(), childId: 'child_1', date: addDays(TODAY_KEY, 2), subject: 'reading', title: '추천 도서 30분 읽기', memo: '한 줄 감상 남기기', done: false, childNote: '', shiftedFrom: null },
+            // 민준: +3일
+            { id: uid(), childId: 'child_1', date: addDays(TODAY_KEY, 3), subject: 'math', title: '연산 문제집 2장 (기탄)', memo: '시간 재고 풀기', done: false, childNote: '', shiftedFrom: null },
+
+            // 서연: 오늘
+            { id: uid(), childId: 'child_2', date: TODAY_KEY, subject: 'math', title: '구구단 7단·8단 연습 2쪽', memo: '소리내어 외우기', done: true, childNote: '쉬웠어요!', shiftedFrom: null },
+            { id: uid(), childId: 'child_2', date: TODAY_KEY, subject: 'reading', title: '동화책 1권 읽고 줄거리 말하기', memo: '', done: false, childNote: '', shiftedFrom: null },
+            // 서연: 내일
+            { id: uid(), childId: 'child_2', date: addDays(TODAY_KEY, 1), subject: 'korean', title: '받아쓰기 6급 연습장 1쪽', memo: '글씨 또박또박', done: false, childNote: '', shiftedFrom: null },
+            { id: uid(), childId: 'child_2', date: addDays(TODAY_KEY, 2), subject: 'math', title: '시계 보기 워크북 2쪽', memo: '', done: false, childNote: '', shiftedFrom: null }
+          ],
+          postponeLogs: []
+        };
+      }
+
+      // Safe localStorage wrapper
+      function loadData() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.children) && Array.isArray(parsed.tasks)) {
+              return parsed;
+            }
+          }
+        } catch (e) {
+          // Ignore storage errors in restricted environments
+        }
+        return createSeedData();
+      }
+
+      function loadSheetApiUrl() {
+        try {
+          return localStorage.getItem(SHEET_API_URL_KEY) || '';
+        } catch (e) {
+          return '';
+        }
+      }
+
+      function saveSheetApiUrl(url) {
+        try {
+          if (url) localStorage.setItem(SHEET_API_URL_KEY, url);
+          else localStorage.removeItem(SHEET_API_URL_KEY);
+        } catch (e) {
+          // Ignore storage errors
+        }
+      }
+
+      let sheetApiUrl = loadSheetApiUrl();
+      let syncState = sheetApiUrl ? 'connected' : 'local'; // 'local' | 'syncing' | 'connected' | 'error'
+
+      function updateSyncStatusBadge() {
+        const badgeEl = document.getElementById('sync-status-text');
+        const modalBadge = document.getElementById('modal-sheet-badge');
+        const disconnectBtn = document.getElementById('btn-disconnect-sheet');
+        if (badgeEl) {
+          if (syncState === 'syncing') {
+            badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span><span>시트 동기화 중...</span>';
+          } else if (syncState === 'connected' && sheetApiUrl) {
+            badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span>구글 시트 연동됨</span>';
+          } else if (syncState === 'error' && sheetApiUrl) {
+            badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span><span>시트 오류 (로컬 저장)</span>';
+          } else {
+            badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span>로컬 저장됨</span>';
+          }
+        }
+        if (modalBadge) {
+          if (sheetApiUrl && syncState === 'connected') {
+            modalBadge.textContent = '연결됨';
+            modalBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white';
+          } else if (sheetApiUrl && syncState === 'error') {
+            modalBadge.textContent = '연결 확인 필요';
+            modalBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700';
+          } else {
+            modalBadge.textContent = '미연결';
+            modalBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-slate-600';
+          }
+        }
+        if (disconnectBtn) {
+          if (sheetApiUrl) disconnectBtn.classList.remove('hidden');
+          else disconnectBtn.classList.add('hidden');
+        }
+      }
+
+      async function pushToGoogleSheet(payloadData, silent) {
+        if (!sheetApiUrl) return false;
+        syncState = 'syncing';
+        updateSyncStatusBadge();
+        try {
+          const res = await fetch(sheetApiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'save_all', data: payloadData })
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const json = await res.json();
+          if (!json || !json.ok) throw new Error((json && json.error) || 'Sync failed');
+          syncState = 'connected';
+          updateSyncStatusBadge();
+          if (!silent) showToast('구글 스프레드시트에 저장되었어요!');
+          return true;
+        } catch (err) {
+          syncState = 'error';
+          updateSyncStatusBadge();
+          if (!silent) showToast('시트 저장에 실패했어요. 배포 URL과 권한(모든 사용자)을 확인해 주세요.', { type: 'error' });
+          return false;
+        }
+      }
+
+      async function pullFromGoogleSheet(silent) {
+        if (!sheetApiUrl) return false;
+        syncState = 'syncing';
+        updateSyncStatusBadge();
+        try {
+          const sep = sheetApiUrl.includes('?') ? '&' : '?';
+          const res = await fetch(sheetApiUrl + sep + '_ts=' + Date.now(), { method: 'GET' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const json = await res.json();
+          if (!json || !json.ok || !json.data) throw new Error((json && json.error) || 'Load failed');
+          if (Array.isArray(json.data.children) && json.data.children.length > 0 && Array.isArray(json.data.tasks)) {
+            data = {
+              children: json.data.children,
+              tasks: json.data.tasks,
+              postponeLogs: Array.isArray(json.data.postponeLogs) ? json.data.postponeLogs : []
+            };
+            if (!data.children.some(c => c.id === activeChildId)) {
+              activeChildId = data.children[0].id;
+            }
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
+            resetChildDraft();
+            renderAll();
+          }
+          syncState = 'connected';
+          updateSyncStatusBadge();
+          if (!silent) showToast('구글 스프레드시트와 동기화되었어요!');
+          return true;
+        } catch (err) {
+          syncState = 'error';
+          updateSyncStatusBadge();
+          if (!silent) showToast('시트 불러오기에 실패했어요. 웹 앱 URL을 다시 확인해 주세요.', { type: 'error' });
+          return false;
+        }
+      }
+
+      function saveData(targetData, skipRemote) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(targetData));
+        } catch (e) {
+          // Ignore storage errors
+        }
+        if (sheetApiUrl && !skipRemote) {
+          pushToGoogleSheet(targetData, true);
+        }
+      }
+
+      // App State
+      let data = loadData();
+      let mode = 'mom'; // 'mom' | 'child'
+      let activeChildId = data.children[0]?.id || 'child_1';
+      let selectedDate = TODAY_KEY;
+      let viewYear = parseDateKey(TODAY_KEY).getFullYear();
+      let viewMonth = parseDateKey(TODAY_KEY).getMonth(); // 0-indexed
+      let selectedSubject = 'math';
+
+      // Child mode draft state (checks & notes before hitting "진도 저장")
+      let childDraft = {}; // { [taskId]: { done: boolean, childNote: string } }
+      let hasUnsavedChildChanges = false;
+
+      // Undo stack for postpone
+      let lastUndoSnapshot = null;
+
+      // Toast helper
+      let toastTimer = null;
+      function showToast(message, options = {}) {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        if (toastTimer) clearTimeout(toastTimer);
+
+        const bgClass = options.type === 'warning'
+          ? 'bg-amber-900 text-amber-50'
+          : options.type === 'error'
+            ? 'bg-rose-900 text-rose-50'
+            : 'bg-slate-900 text-white';
+
+        container.innerHTML = `
+          <div class="pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-2xl shadow-lg ${bgClass} text-xs sm:text-sm font-medium">
+            <span>${escapeHtml(message)}</span>
+            ${options.undo ? '<button id="toast-undo-btn" type="button" class="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-xs">되돌리기</button>' : ''}
+          </div>
+        `;
+
+        if (options.undo) {
+          const undoBtn = document.getElementById('toast-undo-btn');
+          if (undoBtn) {
+            undoBtn.addEventListener('click', () => {
+              undoLastPostpone();
+              container.innerHTML = '';
+            });
+          }
+        }
+
+        toastTimer = setTimeout(() => {
+          container.innerHTML = '';
+        }, options.undo ? 6500 : 3200);
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function getSubjectInfo(subjectId) {
+        return SUBJECTS.find(s => s.id === subjectId) || SUBJECTS[SUBJECTS.length - 1];
+      }
+
+      function getChildTasks(childId) {
+        return data.tasks.filter(t => t.childId === childId);
+      }
+
+      function getTasksForDate(childId, dateKey) {
+        return data.tasks.filter(t => t.childId === childId && t.date === dateKey);
+      }
+
+      function resetChildDraft() {
+        childDraft = {};
+        hasUnsavedChildChanges = false;
+      }
+
+      function getEffectiveTaskState(task) {
+        if (mode === 'child' && childDraft[task.id]) {
+          return {
+            done: childDraft[task.id].done,
+            childNote: childDraft[task.id].childNote
+          };
+        }
+        return { done: task.done, childNote: task.childNote || '' };
+      }
+
+      // Render Functions
+      function renderAll() {
+        renderHeaderAndMode();
+        renderChildTabs();
+        renderStats();
+        renderCalendar();
+        renderSelectedDay();
+        renderUpcoming();
+        if (window.lucide) {
+          window.lucide.createIcons();
+        }
+      }
+
+      function renderHeaderAndMode() {
+        const isMom = mode === 'mom';
+        const brandBadge = document.getElementById('brand-badge');
+        const subtitle = document.getElementById('mode-subtitle');
+        const btnMom = document.getElementById('btn-mode-mom');
+        const btnChild = document.getElementById('btn-mode-child');
+        const dayHeader = document.getElementById('day-header');
+        const momAddPanel = document.getElementById('mom-add-panel');
+        const childSaveBar = document.getElementById('child-save-bar');
+        const momFooter = document.getElementById('mom-progress-footer');
+
+        if (isMom) {
+          brandBadge.className = 'w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-sm bg-indigo-600 transition-colors';
+          subtitle.textContent = '엄마 모드 · 공부 분량을 배정하고 아이 진도를 확인해요';
+          btnMom.className = 'px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-indigo-600 text-white shadow-sm';
+          btnMom.setAttribute('aria-selected', 'true');
+          btnChild.className = 'px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:text-slate-900';
+          btnChild.setAttribute('aria-selected', 'false');
+          dayHeader.className = 'px-4 sm:px-5 py-4 border-b border-stone-100 bg-indigo-50/50 transition-colors';
+          momAddPanel.classList.remove('hidden');
+          childSaveBar.classList.add('hidden');
+          momFooter.classList.remove('hidden');
+        } else {
+          brandBadge.className = 'w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-sm bg-emerald-600 transition-colors';
+          subtitle.textContent = '아이 모드 · 오늘 공부를 체크하고 저장해 엄마에게 알려요';
+          btnChild.className = 'px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-emerald-600 text-white shadow-sm';
+          btnChild.setAttribute('aria-selected', 'true');
+          btnMom.className = 'px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-600 hover:text-slate-900';
+          btnMom.setAttribute('aria-selected', 'false');
+          dayHeader.className = 'px-4 sm:px-5 py-4 border-b border-stone-100 bg-emerald-50/60 transition-colors';
+          momAddPanel.classList.add('hidden');
+          childSaveBar.classList.remove('hidden');
+          momFooter.classList.add('hidden');
+        }
+
+        // Render Subject Pills in Mom Add Panel
+        const pillsEl = document.getElementById('subject-pills');
+        pillsEl.innerHTML = SUBJECTS.map(s => {
+          const active = s.id === selectedSubject;
+          return `
+            <button type="button" data-subject="${s.id}"
+              class="px-2.5 py-1 rounded-full text-xs font-semibold border transition-all ${active ? `${s.bg} ${s.text} ${s.border} ring-2 ring-offset-1 ring-indigo-300` : 'bg-white text-slate-500 border-stone-200 hover:bg-stone-50'}">
+              ${s.label}
+            </button>
+          `;
+        }).join('');
+      }
+
+      function renderChildTabs() {
+        const container = document.getElementById('child-tabs');
+        const activeColor = mode === 'mom' ? 'bg-indigo-50 text-indigo-800 border-indigo-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+
+        let html = data.children.map(child => {
+          const isActive = child.id === activeChildId;
+          const initial = child.name.slice(0, 1);
+          return `
+            <button type="button" data-child-id="${child.id}"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${isActive ? activeColor + ' shadow-xs' : 'bg-white text-slate-600 border-stone-200 hover:bg-stone-50'}">
+              <span class="w-5 h-5 rounded-full ${child.color || 'bg-indigo-500'} text-white text-[10px] font-bold flex items-center justify-center">${escapeHtml(initial)}</span>
+              <span>${escapeHtml(child.name)}</span>
+              ${child.grade ? `<span class="text-[10px] opacity-70">${escapeHtml(child.grade)}</span>` : ''}
+            </button>
+          `;
+        }).join('');
+
+        if (mode === 'mom') {
+          html += `
+            <button type="button" id="btn-open-add-child"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-dashed border-stone-300 text-slate-500 hover:text-indigo-600 hover:border-indigo-300 transition-colors">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>아이 추가</span>
+            </button>
+          `;
+        }
+        container.innerHTML = html;
+      }
+
+      function renderStats() {
+        const childTasks = getChildTasks(activeChildId);
+        const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
+        const monthTasks = childTasks.filter(t => t.date.startsWith(monthPrefix));
+        const monthDone = monthTasks.filter(t => t.done).length;
+        const rate = monthTasks.length > 0 ? Math.round((monthDone / monthTasks.length) * 100) : 0;
+
+        document.getElementById('stat-month-rate').textContent = `${rate}%`;
+        document.getElementById('stat-month-bar').style.width = `${rate}%`;
+
+        const todayTasks = getTasksForDate(activeChildId, TODAY_KEY);
+        const todayDone = todayTasks.filter(t => t.done).length;
+        document.getElementById('stat-today-count').textContent = `${todayDone}/${todayTasks.length}`;
+        const todayLabel = document.getElementById('stat-today-label');
+        if (todayTasks.length === 0) {
+          todayLabel.textContent = '배정된 공부 없음';
+        } else if (todayDone === todayTasks.length) {
+          todayLabel.textContent = '오늘 공부 완료!';
+        } else {
+          todayLabel.textContent = `${todayTasks.length - todayDone}건 남았어요`;
+        }
+
+        const monthPostpones = (data.postponeLogs || []).filter(
+          log => log.childId === activeChildId && log.fromDate.startsWith(monthPrefix)
+        ).length;
+        document.getElementById('stat-postpone-count').textContent = `${monthPostpones}회`;
+      }
+
+      function renderCalendar() {
+        document.getElementById('calendar-month-title').textContent = `${viewYear}년 ${viewMonth + 1}월`;
+        const grid = document.getElementById('calendar-grid');
+        const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+        const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+        const tasksByDate = {};
+        getChildTasks(activeChildId).forEach(t => {
+          if (!tasksByDate[t.date]) tasksByDate[t.date] = [];
+          tasksByDate[t.date].push(t);
+        });
+
+        let cells = '';
+        for (let i = 0; i < firstDay; i++) {
+          cells += `<div class="h-12 sm:h-14 rounded-xl bg-transparent"></div>`;
+        }
+
+        const selectedRing = mode === 'mom'
+          ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20'
+          : 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20';
+
+        for (let day = 1; day <= daysInMonth; day++) {
+          const dateKey = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          const dayTasks = tasksByDate[dateKey] || [];
+          const doneCount = dayTasks.filter(t => t.done).length;
+          const totalCount = dayTasks.length;
+          const isSelected = dateKey === selectedDate;
+          const isToday = dateKey === TODAY_KEY;
+          const dow = new Date(viewYear, viewMonth, day).getDay();
+
+          let dayNumColor = 'text-slate-700';
+          if (dow === 0) dayNumColor = 'text-rose-500';
+          if (dow === 6) dayNumColor = 'text-blue-500';
+
+          let statusIndicator = '';
+          if (totalCount > 0) {
+            if (doneCount === totalCount) {
+              statusIndicator = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 leading-none">✓ ${totalCount}</span>`;
+            } else if (doneCount > 0) {
+              statusIndicator = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 leading-none">${doneCount}/${totalCount}</span>`;
+            } else {
+              statusIndicator = `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-100/80 text-indigo-700 leading-none">${totalCount}건</span>`;
+            }
+          }
+
+          cells += `
+            <button type="button" data-date="${dateKey}"
+              class="calendar-cell h-12 sm:h-14 rounded-xl border flex flex-col items-center justify-between py-1.5 px-1 ${isSelected ? selectedRing : 'border-stone-100 hover:bg-stone-50 bg-white'}">
+              <span class="text-xs font-semibold leading-none flex items-center gap-0.5 ${isToday ? 'text-indigo-700 font-bold' : dayNumColor}">
+                ${day}
+                ${isToday ? '<span class="w-1 h-1 rounded-full bg-indigo-600 inline-block"></span>' : ''}
+              </span>
+              <div class="h-4 flex items-center justify-center">${statusIndicator}</div>
+            </button>
+          `;
+        }
+
+        grid.innerHTML = cells;
+      }
+
+      function renderSelectedDay() {
+        const dayTasks = getTasksForDate(activeChildId, selectedDate);
+        const effectiveDone = dayTasks.filter(t => getEffectiveTaskState(t).done).length;
+        const pendingTasks = dayTasks.filter(t => !t.done);
+
+        document.getElementById('selected-date-title').textContent = formatKoreanDate(selectedDate);
+
+        const badge = document.getElementById('selected-date-badge');
+        if (selectedDate === TODAY_KEY) {
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+
+        const metaEl = document.getElementById('selected-date-meta');
+        if (dayTasks.length === 0) {
+          metaEl.textContent = '배정된 공부가 없어요';
+        } else if (effectiveDone === dayTasks.length) {
+          metaEl.textContent = `공부 ${dayTasks.length}건 모두 완료했어요! 🎉`;
+        } else {
+          metaEl.textContent = `공부 ${dayTasks.length}건 · 완료 ${effectiveDone}건 · 남은 공부 ${dayTasks.length - effectiveDone}건`;
+        }
+
+        // Enable/disable postpone button
+        const btnPostpone = document.getElementById('btn-postpone-day');
+        btnPostpone.disabled = pendingTasks.length === 0;
+        btnPostpone.title = pendingTasks.length === 0 ? '미룰 미완료 공부가 없습니다' : '미완료 공부와 이후 스케줄을 하루씩 뒤로 미룹니다';
+
+        // Shifted notice
+        const shiftedTasks = dayTasks.filter(t => t.shiftedFrom);
+        const shiftedNotice = document.getElementById('shifted-notice');
+        if (shiftedTasks.length > 0) {
+          const fromDate = shiftedTasks[0].shiftedFrom;
+          document.getElementById('shifted-notice-text').textContent =
+            `${formatShortDate(fromDate)} 일정에서 미루기된 공부 ${shiftedTasks.length}건이 포함되어 있어요.`;
+          shiftedNotice.classList.remove('hidden');
+        } else {
+          shiftedNotice.classList.add('hidden');
+        }
+
+        // Render Task Cards
+        const listEl = document.getElementById('task-list');
+        if (dayTasks.length === 0) {
+          listEl.innerHTML = `
+            <div class="text-center py-10 px-4 rounded-2xl border border-dashed border-stone-200 bg-stone-50/50">
+              <div class="w-11 h-11 rounded-2xl bg-stone-100 text-slate-400 flex items-center justify-center mx-auto mb-2.5">
+                <i data-lucide="calendar-heart" class="w-5 h-5"></i>
+              </div>
+              <p class="text-sm font-semibold text-slate-700">이 날은 예정된 공부가 없어요</p>
+              <p class="text-xs text-slate-400 mt-1">
+                ${mode === 'mom' ? '위 입력창에서 오늘 공부 분량을 추가해 아이에게 내려주세요.' : '푹 쉬거나 밀린 공부를 복습해 보세요!'}
+              </p>
+            </div>
+          `;
+        } else {
+          listEl.innerHTML = dayTasks.map(task => {
+            const subj = getSubjectInfo(task.subject);
+            const eff = getEffectiveTaskState(task);
+            const isDirty = mode === 'child' && childDraft[task.id] &&
+              (childDraft[task.id].done !== task.done || childDraft[task.id].childNote !== (task.childNote || ''));
+
+            if (mode === 'mom') {
+              return `
+                <div class="task-card rounded-2xl border p-3.5 ${task.done ? 'bg-emerald-50/40 border-emerald-200/80' : 'bg-white border-stone-200/90'}">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-start gap-3 min-w-0">
+                      <button type="button" data-action="mom-toggle" data-task-id="${task.id}" title="완료 상태 전환"
+                        class="mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${task.done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-stone-300 bg-white hover:border-indigo-400'}">
+                        ${task.done ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
+                      </button>
+                      <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${subj.bg} ${subj.text} ${subj.border}">${subj.label}</span>
+                          ${task.done
+                            ? '<span class="text-[11px] font-semibold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-full">완료됨</span>'
+                            : '<span class="text-[11px] font-medium text-slate-500 bg-stone-100 px-2 py-0.5 rounded-full">진행 전</span>'}
+                          ${task.shiftedFrom ? `<span class="text-[10px] font-medium text-amber-700 bg-amber-100/80 px-1.5 py-0.5 rounded-full">미루기됨</span>` : ''}
+                        </div>
+                        <p class="text-sm font-semibold ${task.done ? 'line-through text-slate-400' : 'text-slate-900'} break-words">${escapeHtml(task.title)}</p>
+                        ${task.memo ? `<p class="text-xs text-slate-500 mt-1">엄마 메모: ${escapeHtml(task.memo)}</p>` : ''}
+                        ${task.childNote ? `<p class="text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-1 mt-1.5 inline-block">아이 한마디: ${escapeHtml(task.childNote)}</p>` : ''}
+                      </div>
+                    </div>
+                    <button type="button" data-action="delete-task" data-task-id="${task.id}" title="삭제"
+                      class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0">
+                      <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                  </div>
+                </div>
+              `;
+            } else {
+              // Child Mode Card
+              return `
+                <div class="task-card rounded-2xl border p-3.5 ${eff.done ? 'bg-emerald-50/60 border-emerald-300' : 'bg-white border-stone-200/90 hover:border-emerald-300'}">
+                  <div class="flex items-start gap-3">
+                    <button type="button" data-action="child-toggle" data-task-id="${task.id}" aria-pressed="${eff.done}"
+                      class="mt-0.5 w-7 h-7 rounded-xl border-2 flex items-center justify-center shrink-0 transition-all ${eff.done ? 'bg-emerald-500 border-emerald-500 text-white shadow-sm' : 'border-stone-300 bg-white hover:border-emerald-400'}">
+                      ${eff.done ? '<i data-lucide="check" class="w-4 h-4"></i>' : ''}
+                    </button>
+                    <div class="flex-1 min-w-0">
+                      <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${subj.bg} ${subj.text} ${subj.border}">${subj.label}</span>
+                        ${isDirty ? '<span class="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full">저장 대기</span>' : ''}
+                        ${task.shiftedFrom ? '<span class="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-full">미룬 공부</span>' : ''}
+                      </div>
+                      <p class="text-sm sm:text-base font-bold ${eff.done ? 'line-through text-slate-400' : 'text-slate-900'} break-words">${escapeHtml(task.title)}</p>
+                      ${task.memo ? `<p class="text-xs text-indigo-700 bg-indigo-50/70 rounded-lg px-2.5 py-1 mt-1.5 inline-flex items-center gap-1"><i data-lucide="message-circle" class="w-3 h-3"></i>${escapeHtml(task.memo)}</p>` : ''}
+                      <div class="mt-2">
+                        <input type="text" data-action="child-note" data-task-id="${task.id}" maxlength="60"
+                          value="${escapeHtml(eff.childNote)}"
+                          placeholder="엄마에게 남길 말 (예: 다 풀었어요! 3번이 어려웠어요)"
+                          class="w-full px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50/70 focus:bg-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }
+          }).join('');
+        }
+
+        // Update Child Save Bar State
+        const btnSave = document.getElementById('btn-save-progress');
+        const saveHint = document.getElementById('child-save-hint');
+        if (mode === 'child') {
+          if (dayTasks.length === 0) {
+            document.getElementById('child-save-bar').classList.add('hidden');
+          } else {
+            document.getElementById('child-save-bar').classList.remove('hidden');
+            if (hasUnsavedChildChanges) {
+              btnSave.classList.add('unsaved-pulse');
+              saveHint.textContent = '변경된 체크 항목이 있어요! 저장 버튼을 눌러 엄마에게 알려주세요.';
+            } else {
+              btnSave.classList.remove('unsaved-pulse');
+              saveHint.textContent = '공부를 끝낸 항목을 체크하고 저장 버튼을 눌러주세요!';
+            }
+          }
+        }
+
+        // Update Mom Footer Last Saved + Inline Undo
+        const childObj = data.children.find(c => c.id === activeChildId);
+        const lastSavedEl = document.getElementById('mom-last-saved');
+        if (childObj && childObj.lastSavedAt) {
+          lastSavedEl.innerHTML = `<i data-lucide="check-circle" class="w-3.5 h-3.5 text-emerald-500"></i><span>${escapeHtml(childObj.name)} 마지막 진도 저장: ${escapeHtml(childObj.lastSavedAt)}</span>`;
+        } else {
+          lastSavedEl.innerHTML = `<i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400"></i><span>아이 진도 저장 기록 대기 중</span>`;
+        }
+
+        const undoInlineBtn = document.getElementById('btn-undo-postpone-inline');
+        if (lastUndoSnapshot && lastUndoSnapshot.childId === activeChildId) {
+          undoInlineBtn.classList.remove('hidden');
+        } else {
+          undoInlineBtn.classList.add('hidden');
+        }
+      }
+
+      function renderUpcoming() {
+        const container = document.getElementById('upcoming-list');
+        const futureDatesMap = {};
+        getChildTasks(activeChildId)
+          .filter(t => t.date >= selectedDate)
+          .forEach(t => {
+            if (!futureDatesMap[t.date]) futureDatesMap[t.date] = [];
+            futureDatesMap[t.date].push(t);
+          });
+
+        const sortedDates = Object.keys(futureDatesMap).sort().slice(0, 5);
+        if (sortedDates.length === 0) {
+          container.innerHTML = `<p class="text-xs text-slate-400 py-2">선택한 날짜 이후 예정된 스케줄이 없습니다.</p>`;
+          return;
+        }
+
+        container.innerHTML = sortedDates.map(dKey => {
+          const items = futureDatesMap[dKey];
+          const doneCount = items.filter(t => t.done).length;
+          const isCurrent = dKey === selectedDate;
+          const titles = items.map(t => t.title).join(', ');
+          return `
+            <button type="button" data-jump-date="${dKey}"
+              class="w-full text-left flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border transition-colors ${isCurrent ? 'bg-stone-100/90 border-stone-300' : 'bg-stone-50/50 border-stone-100 hover:bg-stone-100/70'}">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="text-xs font-bold shrink-0 w-16 ${isCurrent ? 'text-indigo-700' : 'text-slate-700'}">${formatShortDate(dKey)}</span>
+                <span class="text-xs text-slate-600 truncate">${escapeHtml(titles)}</span>
+              </div>
+              <span class="text-[11px] font-semibold shrink-0 px-2 py-0.5 rounded-full ${doneCount === items.length ? 'bg-emerald-100 text-emerald-700' : 'bg-white border border-stone-200 text-slate-600'}">
+                ${doneCount}/${items.length}
+              </span>
+            </button>
+          `;
+        }).join('');
+      }
+
+      // Postpone Logic (Core Feature 4 & 5)
+      function getPostponePreview(childId, fromDate, cascade) {
+        const affectedDates = new Set();
+        data.tasks.forEach(t => {
+          if (t.childId !== childId) return;
+          if (t.date === fromDate && !t.done) {
+            affectedDates.add(t.date);
+          } else if (cascade && t.date > fromDate) {
+            affectedDates.add(t.date);
+          }
+        });
+        const sorted = Array.from(affectedDates).sort();
+        return sorted.map(dKey => {
+          const count = data.tasks.filter(t =>
+            t.childId === childId &&
+            t.date === dKey &&
+            (dKey === fromDate ? !t.done : true)
+          ).length;
+          return { from: dKey, to: addDays(dKey, 1), count };
+        });
+      }
+
+      function openPostponeModal() {
+        const pendingCount = getTasksForDate(activeChildId, selectedDate).filter(t => !t.done).length;
+        if (pendingCount === 0) {
+          showToast('미룰 미완료 공부가 없어요.', { type: 'warning' });
+          return;
+        }
+        document.getElementById('chk-cascade-shift').checked = true;
+        updatePostponeModalPreview();
+        document.getElementById('modal-postpone').classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function updatePostponeModalPreview() {
+        const cascade = document.getElementById('chk-cascade-shift').checked;
+        const preview = getPostponePreview(activeChildId, selectedDate, cascade);
+        const totalTasks = preview.reduce((acc, row) => acc + row.count, 0);
+
+        const summaryEl = document.getElementById('postpone-summary');
+        if (cascade) {
+          summaryEl.innerHTML = `<strong>${formatKoreanDate(selectedDate)}</strong>의 미완료 공부와 이후 예정된 스케줄 <strong>총 ${preview.length}일치 (${totalTasks}건)</strong>를 모두 하루씩 뒤로 미룹니다.`;
+        } else {
+          summaryEl.innerHTML = `<strong>${formatKoreanDate(selectedDate)}</strong>의 미완료 공부 <strong>${totalTasks}건</strong>만 내일(${formatShortDate(addDays(selectedDate, 1))})로 옮깁니다.`;
+        }
+
+        const rowsEl = document.getElementById('postpone-preview-rows');
+        rowsEl.innerHTML = preview.map(row => `
+          <div class="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-stone-200/70">
+            <div class="flex items-center gap-1.5 font-medium text-slate-700">
+              <span>${formatShortDate(row.from)}</span>
+              <span class="text-amber-600 font-bold">→</span>
+              <span class="text-indigo-700 font-bold">${formatShortDate(row.to)}</span>
+            </div>
+            <span class="text-[11px] text-slate-500">${row.count}건 이동</span>
+          </div>
+        `).join('');
+      }
+
+      function executePostpone() {
+        const cascade = document.getElementById('chk-cascade-shift').checked;
+        // Save undo snapshot
+        lastUndoSnapshot = {
+          childId: activeChildId,
+          tasks: JSON.parse(JSON.stringify(data.tasks)),
+          postponeLogs: JSON.parse(JSON.stringify(data.postponeLogs || []))
+        };
+
+        let movedCount = 0;
+        const fromDate = selectedDate;
+
+        // Shift tasks for active child
+        data.tasks = data.tasks.map(t => {
+          if (t.childId !== activeChildId) return t;
+          if (t.date === fromDate && !t.done) {
+            movedCount++;
+            return { ...t, date: addDays(t.date, 1), shiftedFrom: t.shiftedFrom || fromDate };
+          }
+          if (cascade && t.date > fromDate) {
+            movedCount++;
+            return { ...t, date: addDays(t.date, 1), shiftedFrom: t.shiftedFrom || t.date };
+          }
+          return t;
+        });
+
+        if (!data.postponeLogs) data.postponeLogs = [];
+        data.postponeLogs.push({
+          childId: activeChildId,
+          fromDate,
+          cascade,
+          movedCount,
+          at: new Date().toISOString()
+        });
+
+        resetChildDraft();
+        saveData(data);
+        document.getElementById('modal-postpone').classList.add('hidden');
+
+        // Move selected date to next day so user immediately sees the shifted tasks
+        const nextDay = addDays(fromDate, 1);
+        selectedDate = nextDay;
+        const nextDt = parseDateKey(nextDay);
+        viewYear = nextDt.getFullYear();
+        viewMonth = nextDt.getMonth();
+
+        renderAll();
+        showToast(
+          cascade
+            ? `일정 ${movedCount}건이 모두 하루씩 뒤로 밀렸어요!`
+            : `미완료 공부 ${movedCount}건을 내일로 미뤘어요.`,
+          { undo: true }
+        );
+      }
+
+      function undoLastPostpone() {
+        if (!lastUndoSnapshot) return;
+        data.tasks = lastUndoSnapshot.tasks;
+        data.postponeLogs = lastUndoSnapshot.postponeLogs;
+        lastUndoSnapshot = null;
+        resetChildDraft();
+        saveData(data);
+        renderAll();
+        showToast('미루기를 원래대로 되돌렸어요.');
+      }
+
+      // Event Listeners
+      document.getElementById('btn-mode-mom').addEventListener('click', () => {
+        mode = 'mom';
+        resetChildDraft();
+        renderAll();
+      });
+
+      document.getElementById('btn-mode-child').addEventListener('click', () => {
+        mode = 'child';
+        resetChildDraft();
+        renderAll();
+      });
+
+      // Child tabs delegation
+      document.getElementById('child-tabs').addEventListener('click', (e) => {
+        const addBtn = e.target.closest('#btn-open-add-child');
+        if (addBtn) {
+          document.getElementById('modal-add-child').classList.remove('hidden');
+          document.getElementById('input-child-name').focus();
+          return;
+        }
+        const tabBtn = e.target.closest('[data-child-id]');
+        if (tabBtn) {
+          activeChildId = tabBtn.getAttribute('data-child-id');
+          resetChildDraft();
+          renderAll();
+        }
+      });
+
+      // Subject pills delegation
+      document.getElementById('subject-pills').addEventListener('click', (e) => {
+        const pill = e.target.closest('[data-subject]');
+        if (!pill) return;
+        selectedSubject = pill.getAttribute('data-subject');
+        renderHeaderAndMode();
+      });
+
+      // Month Navigation
+      document.getElementById('btn-prev-month').addEventListener('click', () => {
+        viewMonth--;
+        if (viewMonth < 0) {
+          viewMonth = 11;
+          viewYear--;
+        }
+        renderStats();
+        renderCalendar();
+      });
+
+      document.getElementById('btn-next-month').addEventListener('click', () => {
+        viewMonth++;
+        if (viewMonth > 11) {
+          viewMonth = 0;
+          viewYear++;
+        }
+        renderStats();
+        renderCalendar();
+      });
+
+      document.getElementById('btn-go-today').addEventListener('click', () => {
+        selectedDate = TODAY_KEY;
+        const dt = parseDateKey(TODAY_KEY);
+        viewYear = dt.getFullYear();
+        viewMonth = dt.getMonth();
+        resetChildDraft();
+        renderAll();
+      });
+
+      // Calendar Date Click
+      document.getElementById('calendar-grid').addEventListener('click', (e) => {
+        const cell = e.target.closest('[data-date]');
+        if (!cell) return;
+        selectedDate = cell.getAttribute('data-date');
+        resetChildDraft();
+        renderCalendar();
+        renderSelectedDay();
+        renderUpcoming();
+        if (window.lucide) window.lucide.createIcons();
+      });
+
+      // Upcoming Schedule Jump
+      document.getElementById('upcoming-list').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-jump-date]');
+        if (!btn) return;
+        selectedDate = btn.getAttribute('data-jump-date');
+        const dt = parseDateKey(selectedDate);
+        viewYear = dt.getFullYear();
+        viewMonth = dt.getMonth();
+        resetChildDraft();
+        renderAll();
+      });
+
+      // Mom Add Task Form
+      document.getElementById('form-add-task').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const titleInput = document.getElementById('input-task-title');
+        const memoInput = document.getElementById('input-task-memo');
+        const repeatChk = document.getElementById('input-repeat-days');
+
+        const title = titleInput.value.trim();
+        if (!title) return;
+        const memo = memoInput.value.trim();
+        const daysToAdd = repeatChk.checked ? 3 : 1;
+
+        for (let i = 0; i < daysToAdd; i++) {
+          data.tasks.push({
+            id: uid(),
+            childId: activeChildId,
+            date: addDays(selectedDate, i),
+            subject: selectedSubject,
+            title,
+            memo,
+            done: false,
+            childNote: '',
+            shiftedFrom: null
+          });
+        }
+
+        saveData(data);
+        titleInput.value = '';
+        memoInput.value = '';
+        repeatChk.checked = false;
+        renderAll();
+        showToast(daysToAdd > 1 ? `연속 ${daysToAdd}일치 공부를 배정했어요!` : '아이에게 공부 분량을 내려줬어요!');
+      });
+
+      // Task List Delegation (Mom toggle/delete & Child draft toggle/note)
+      document.getElementById('task-list').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-action]');
+        if (!btn) return;
+        const action = btn.getAttribute('data-action');
+        const taskId = btn.getAttribute('data-task-id');
+
+        if (action === 'delete-task') {
+          data.tasks = data.tasks.filter(t => t.id !== taskId);
+          saveData(data);
+          renderAll();
+          showToast('공부 항목을 삭제했어요.');
+          return;
+        }
+
+        if (action === 'mom-toggle') {
+          const task = data.tasks.find(t => t.id === taskId);
+          if (task) {
+            task.done = !task.done;
+            saveData(data);
+            renderAll();
+          }
+          return;
+        }
+
+        if (action === 'child-toggle') {
+          const task = data.tasks.find(t => t.id === taskId);
+          if (!task) return;
+          const current = getEffectiveTaskState(task);
+          childDraft[taskId] = {
+            done: !current.done,
+            childNote: current.childNote
+          };
+          hasUnsavedChildChanges = true;
+          renderSelectedDay();
+          if (window.lucide) window.lucide.createIcons();
+        }
+      });
+
+      document.getElementById('task-list').addEventListener('input', (e) => {
+        const input = e.target.closest('[data-action="child-note"]');
+        if (!input) return;
+        const taskId = input.getAttribute('data-task-id');
+        const task = data.tasks.find(t => t.id === taskId);
+        if (!task) return;
+        const current = getEffectiveTaskState(task);
+        childDraft[taskId] = {
+          done: current.done,
+          childNote: input.value
+        };
+        hasUnsavedChildChanges = true;
+        document.getElementById('btn-save-progress').classList.add('unsaved-pulse');
+      });
+
+      // Child Save Progress Button
+      document.getElementById('btn-save-progress').addEventListener('click', () => {
+        const dayTasks = getTasksForDate(activeChildId, selectedDate);
+        dayTasks.forEach(t => {
+          if (childDraft[t.id]) {
+            t.done = childDraft[t.id].done;
+            t.childNote = childDraft[t.id].childNote.trim();
+          }
+        });
+
+        const now = new Date();
+        const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const childObj = data.children.find(c => c.id === activeChildId);
+        if (childObj) childObj.lastSavedAt = timeStr;
+
+        resetChildDraft();
+        saveData(data);
+        renderAll();
+
+        const allDone = dayTasks.length > 0 && dayTasks.every(t => t.done);
+        if (allDone && typeof window.confetti === 'function') {
+          window.confetti({ particleCount: 70, spread: 60, origin: { y: 0.7 } });
+          showToast('오늘 공부 모두 완료! 엄마 화면에 진도가 저장되었어요 🎉');
+        } else {
+          showToast('저장 완료! 엄마 모드에서 진도를 확인할 수 있어요.');
+        }
+      });
+
+      // Postpone Modal Events
+      document.getElementById('btn-postpone-day').addEventListener('click', openPostponeModal);
+      document.getElementById('chk-cascade-shift').addEventListener('change', updatePostponeModalPreview);
+      document.getElementById('btn-confirm-postpone').addEventListener('click', executePostpone);
+      document.getElementById('btn-close-postpone').addEventListener('click', () => {
+        document.getElementById('modal-postpone').classList.add('hidden');
+      });
+      document.getElementById('btn-cancel-postpone').addEventListener('click', () => {
+        document.getElementById('modal-postpone').classList.add('hidden');
+      });
+      document.getElementById('btn-undo-postpone-inline').addEventListener('click', undoLastPostpone);
+
+      // Add Child Modal Events
+      const closeAddChild = () => document.getElementById('modal-add-child').classList.add('hidden');
+      document.getElementById('btn-close-add-child').addEventListener('click', closeAddChild);
+      document.getElementById('btn-cancel-add-child').addEventListener('click', closeAddChild);
+      document.getElementById('form-add-child').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('input-child-name').value.trim();
+        const grade = document.getElementById('input-child-grade').value.trim();
+        if (!name) return;
+        const colors = ['bg-indigo-500', 'bg-rose-500', 'bg-emerald-500', 'bg-amber-500', 'bg-violet-500'];
+        const newChild = {
+          id: 'child_' + Date.now().toString(36),
+          name,
+          grade,
+          color: colors[data.children.length % colors.length],
+          lastSavedAt: null
+        };
+        data.children.push(newChild);
+        activeChildId = newChild.id;
+        saveData(data);
+        document.getElementById('input-child-name').value = '';
+        document.getElementById('input-child-grade').value = '';
+        closeAddChild();
+        renderAll();
+        showToast(`${name} 프로필을 추가했어요!`);
+      });
+
+      // Sync Modal Events
+      const closeSync = () => document.getElementById('modal-sync').classList.add('hidden');
+      document.getElementById('btn-open-sync').addEventListener('click', () => {
+        const urlInput = document.getElementById('input-sheet-url');
+        if (urlInput) urlInput.value = sheetApiUrl;
+        updateSyncStatusBadge();
+        document.getElementById('modal-sync').classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons();
+      });
+
+      document.getElementById('btn-connect-sheet').addEventListener('click', async () => {
+        const urlInput = document.getElementById('input-sheet-url');
+        const url = (urlInput ? urlInput.value : '').trim();
+        if (!url || !url.startsWith('https://')) {
+          showToast('https:// 로 시작하는 Apps Script 웹 앱 URL을 입력해 주세요.', { type: 'warning' });
+          return;
+        }
+        sheetApiUrl = url;
+        saveSheetApiUrl(url);
+        const ok = await pullFromGoogleSheet(false);
+        if (ok) closeSync();
+      });
+
+      document.getElementById('btn-push-sheet').addEventListener('click', async () => {
+        const urlInput = document.getElementById('input-sheet-url');
+        const url = (urlInput ? urlInput.value : '').trim();
+        if (!url || !url.startsWith('https://')) {
+          showToast('먼저 Apps Script 웹 앱 URL을 입력해 주세요.', { type: 'warning' });
+          return;
+        }
+        sheetApiUrl = url;
+        saveSheetApiUrl(url);
+        await pushToGoogleSheet(data, false);
+      });
+
+      document.getElementById('btn-disconnect-sheet').addEventListener('click', () => {
+        sheetApiUrl = '';
+        saveSheetApiUrl('');
+        syncState = 'local';
+        const urlInput = document.getElementById('input-sheet-url');
+        if (urlInput) urlInput.value = '';
+        updateSyncStatusBadge();
+        showToast('구글 시트 연결을 해제하고 로컬 모드로 전환했어요.');
+      });
+      document.getElementById('btn-close-sync').addEventListener('click', closeSync);
+
+      document.getElementById('btn-export-json').addEventListener('click', () => {
+        const jsonText = JSON.stringify(data, null, 2);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(jsonText)
+            .then(() => showToast('전체 공부 데이터를 클립보드에 복사했어요!'))
+            .catch(() => fallbackCopy(jsonText));
+        } else {
+          fallbackCopy(jsonText);
+        }
+      });
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('전체 공부 데이터를 클립보드에 복사했어요!');
+        } catch (e) {
+          showToast('복사에 실패했어요. 다시 시도해 주세요.', { type: 'error' });
+        }
+        document.body.removeChild(ta);
+      }
+
+      document.getElementById('btn-import-json').addEventListener('click', () => {
+        const raw = document.getElementById('input-import-json').value.trim();
+        if (!raw) {
+          showToast('붙여넣을 JSON 데이터를 입력해 주세요.', { type: 'warning' });
+          return;
+        }
+        try {
+          const parsed = JSON.parse(raw);
+          if (!parsed || !Array.isArray(parsed.children) || !Array.isArray(parsed.tasks) || parsed.children.length === 0) {
+            throw new Error('Invalid schema');
+          }
+          data = parsed;
+          activeChildId = data.children[0].id;
+          resetChildDraft();
+          saveData(data);
+          document.getElementById('input-import-json').value = '';
+          closeSync();
+          renderAll();
+          showToast('데이터를 성공적으로 불러왔어요!');
+        } catch (err) {
+          showToast('올바른 JSON 형식이 아니에요. 다시 확인해 주세요.', { type: 'error' });
+        }
+      });
+
+      document.getElementById('btn-reset-demo').addEventListener('click', () => {
+        data = createSeedData();
+        activeChildId = data.children[0].id;
+        selectedDate = TODAY_KEY;
+        lastUndoSnapshot = null;
+        resetChildDraft();
+        saveData(data);
+        closeSync();
+        renderAll();
+        showToast('샘플 데이터로 초기화했어요.');
+      });
+
+      // Initial Render & Auto-pull if Google Sheet URL is configured
+      renderAll();
+      updateSyncStatusBadge();
+      if (sheetApiUrl) {
+        pullFromGoogleSheet(true);
+      }
+    })();
+  </script>
+</body>
+</html>
