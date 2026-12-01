@@ -305,6 +305,11 @@
       </div>
 
       <div class="p-5 space-y-4">
+        <div>
+          <p class="text-xs font-semibold text-slate-600 mb-1.5">미룰 범위 선택</p>
+          <div id="postpone-scope-pills" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
         <p id="postpone-summary" class="text-sm text-slate-700 leading-relaxed"></p>
 
         <!-- Cascade Preview List -->
@@ -1121,11 +1126,17 @@
         }).join('');
       }
 
-      // Postpone Logic (Core Feature 4 & 5)
-      function getPostponePreview(childId, fromDate, cascade) {
+      // Postpone Logic (Core Feature 4 & 5 — supports All or Per-Subject)
+      let postponeSubjectFilter = 'all';
+
+      function matchesPostponeSubject(task, subjectFilter) {
+        return subjectFilter === 'all' || task.subject === subjectFilter;
+      }
+
+      function getPostponePreview(childId, fromDate, cascade, subjectFilter) {
         const affectedDates = new Set();
         data.tasks.forEach(t => {
-          if (t.childId !== childId) return;
+          if (t.childId !== childId || !matchesPostponeSubject(t, subjectFilter)) return;
           if (t.date === fromDate && !t.done) {
             affectedDates.add(t.date);
           } else if (cascade && t.date > fromDate) {
@@ -1136,11 +1147,44 @@
         return sorted.map(dKey => {
           const count = data.tasks.filter(t =>
             t.childId === childId &&
+            matchesPostponeSubject(t, subjectFilter) &&
             t.date === dKey &&
             (dKey === fromDate ? !t.done : true)
           ).length;
           return { from: dKey, to: addDays(dKey, 1), count };
         });
+      }
+
+      function renderPostponeScopePills() {
+        const container = document.getElementById('postpone-scope-pills');
+        if (!container) return;
+        const pendingTasks = getTasksForDate(activeChildId, selectedDate).filter(t => !t.done);
+        const pendingSubjectIds = Array.from(new Set(pendingTasks.map(t => t.subject)));
+
+        if (postponeSubjectFilter !== 'all' && !pendingSubjectIds.includes(postponeSubjectFilter)) {
+          postponeSubjectFilter = 'all';
+        }
+
+        let html = `
+          <button type="button" data-postpone-subject="all"
+            class="px-2.5 py-1 rounded-full text-xs font-semibold border transition-all ${postponeSubjectFilter === 'all' ? 'bg-amber-500 text-white border-amber-500 shadow-xs' : 'bg-white text-slate-600 border-stone-200 hover:bg-stone-50'}">
+            전체 과목 (${pendingTasks.length}건)
+          </button>
+        `;
+
+        pendingSubjectIds.forEach(subId => {
+          const info = getSubjectInfo(subId);
+          const count = pendingTasks.filter(t => t.subject === subId).length;
+          const active = postponeSubjectFilter === subId;
+          html += `
+            <button type="button" data-postpone-subject="${subId}"
+              class="px-2.5 py-1 rounded-full text-xs font-semibold border transition-all ${active ? `${info.bg} ${info.text} ${info.border} ring-2 ring-amber-400` : 'bg-white text-slate-600 border-stone-200 hover:bg-stone-50'}">
+              ${info.label}만 (${count}건)
+            </button>
+          `;
+        });
+
+        container.innerHTML = html;
       }
 
       function openPostponeModal() {
@@ -1149,7 +1193,9 @@
           showToast('미룰 미완료 공부가 없어요.', { type: 'warning' });
           return;
         }
+        postponeSubjectFilter = 'all';
         document.getElementById('chk-cascade-shift').checked = true;
+        renderPostponeScopePills();
         updatePostponeModalPreview();
         document.getElementById('modal-postpone').classList.remove('hidden');
         if (window.lucide) window.lucide.createIcons();
@@ -1157,14 +1203,15 @@
 
       function updatePostponeModalPreview() {
         const cascade = document.getElementById('chk-cascade-shift').checked;
-        const preview = getPostponePreview(activeChildId, selectedDate, cascade);
+        const preview = getPostponePreview(activeChildId, selectedDate, cascade, postponeSubjectFilter);
         const totalTasks = preview.reduce((acc, row) => acc + row.count, 0);
+        const scopeLabel = postponeSubjectFilter === 'all' ? '전체 과목' : `${getSubjectInfo(postponeSubjectFilter).label} 과목`;
 
         const summaryEl = document.getElementById('postpone-summary');
         if (cascade) {
-          summaryEl.innerHTML = `<strong>${formatKoreanDate(selectedDate)}</strong>의 미완료 공부와 이후 예정된 스케줄 <strong>총 ${preview.length}일치 (${totalTasks}건)</strong>를 모두 하루씩 뒤로 미룹니다.`;
+          summaryEl.innerHTML = `<strong>${formatKoreanDate(selectedDate)}</strong>의 <strong>${scopeLabel}</strong> 미완료 공부와 이후 예정된 ${scopeLabel} 스케줄 <strong>총 ${preview.length}일치 (${totalTasks}건)</strong>를 하루씩 뒤로 미룹니다.`;
         } else {
-          summaryEl.innerHTML = `<strong>${formatKoreanDate(selectedDate)}</strong>의 미완료 공부 <strong>${totalTasks}건</strong>만 내일(${formatShortDate(addDays(selectedDate, 1))})로 옮깁니다.`;
+          summaryEl.innerHTML = `<strong>${formatKoreanDate(selectedDate)}</strong>의 <strong>${scopeLabel}</strong> 미완료 공부 <strong>${totalTasks}건</strong>만 내일(${formatShortDate(addDays(selectedDate, 1))})로 옮깁니다.`;
         }
 
         const rowsEl = document.getElementById('postpone-preview-rows');
@@ -1182,6 +1229,7 @@
 
       function executePostpone() {
         const cascade = document.getElementById('chk-cascade-shift').checked;
+        const subjectFilter = postponeSubjectFilter;
         // Save undo snapshot
         lastUndoSnapshot = {
           childId: activeChildId,
@@ -1192,9 +1240,9 @@
         let movedCount = 0;
         const fromDate = selectedDate;
 
-        // Shift tasks for active child
+        // Shift tasks for active child (filtered by subjectFilter)
         data.tasks = data.tasks.map(t => {
-          if (t.childId !== activeChildId) return t;
+          if (t.childId !== activeChildId || !matchesPostponeSubject(t, subjectFilter)) return t;
           if (t.date === fromDate && !t.done) {
             movedCount++;
             return { ...t, date: addDays(t.date, 1), shiftedFrom: t.shiftedFrom || fromDate };
@@ -1212,6 +1260,7 @@
           fromDate,
           cascade,
           movedCount,
+          subject: subjectFilter,
           at: new Date().toISOString()
         });
 
@@ -1227,10 +1276,11 @@
         viewMonth = nextDt.getMonth();
 
         renderAll();
+        const scopeText = subjectFilter === 'all' ? '일정' : `${getSubjectInfo(subjectFilter).label} 일정`;
         showToast(
           cascade
-            ? `일정 ${movedCount}건이 모두 하루씩 뒤로 밀렸어요!`
-            : `미완료 공부 ${movedCount}건을 내일로 미뤘어요.`,
+            ? `${scopeText} ${movedCount}건이 모두 하루씩 뒤로 밀렸어요!`
+            : `${scopeText} ${movedCount}건을 내일로 미뤘어요.`,
           { undo: true }
         );
       }
@@ -1455,6 +1505,13 @@
 
       // Postpone Modal Events
       document.getElementById('btn-postpone-day').addEventListener('click', openPostponeModal);
+      document.getElementById('postpone-scope-pills').addEventListener('click', (e) => {
+        const pill = e.target.closest('[data-postpone-subject]');
+        if (!pill) return;
+        postponeSubjectFilter = pill.getAttribute('data-postpone-subject');
+        renderPostponeScopePills();
+        updatePostponeModalPreview();
+      });
       document.getElementById('chk-cascade-shift').addEventListener('change', updatePostponeModalPreview);
       document.getElementById('btn-confirm-postpone').addEventListener('click', executePostpone);
       document.getElementById('btn-close-postpone').addEventListener('click', () => {
