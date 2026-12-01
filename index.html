@@ -368,6 +368,30 @@
     </div>
   </div>
 
+  <!-- Remove Child Confirmation Modal -->
+  <div id="modal-remove-child" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 p-3 sm:p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden modal-panel">
+      <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between bg-rose-50/70">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center">
+            <i data-lucide="user-minus" class="w-4 h-4"></i>
+          </div>
+          <h3 class="text-base font-bold text-slate-900">아이 프로필 삭제</h3>
+        </div>
+        <button id="btn-close-remove-child" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-stone-100">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <p id="remove-child-message" class="text-sm text-slate-700 leading-relaxed"></p>
+        <div class="flex justify-end gap-2">
+          <button id="btn-cancel-remove-child" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-stone-100">취소</button>
+          <button id="btn-confirm-remove-child" type="button" class="px-4 py-2 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm">삭제하기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Sync / Data Backup Modal -->
   <div id="modal-sync" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 p-3 sm:p-4 modal-backdrop">
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden modal-panel">
@@ -449,6 +473,7 @@
 
       const STORAGE_KEY = 'mom_kids_study_planner_v1';
       const SHEET_API_URL_KEY = 'mom_kids_study_sheet_url_v1';
+      const DEFAULT_SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbwxAkI40IEViKVPzZrsdHBnimBceJrytXzGrcsE13d-UOR_PyBqxa50q2FVbLzM5GVl/exec';
 
       const SUBJECTS = [
         { id: 'math', label: '수학', bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', dot: 'bg-blue-500' },
@@ -548,9 +573,9 @@
 
       function loadSheetApiUrl() {
         try {
-          return localStorage.getItem(SHEET_API_URL_KEY) || '';
+          return localStorage.getItem(SHEET_API_URL_KEY) || DEFAULT_SHEET_API_URL;
         } catch (e) {
-          return '';
+          return DEFAULT_SHEET_API_URL;
         }
       }
 
@@ -666,7 +691,7 @@
           // Ignore storage errors
         }
         if (sheetApiUrl && !skipRemote) {
-          pushToGoogleSheet(targetData, true);
+          pushToGoogleSheet(targetData, false);
         }
       }
 
@@ -821,16 +846,25 @@
         const container = document.getElementById('child-tabs');
         const activeColor = mode === 'mom' ? 'bg-indigo-50 text-indigo-800 border-indigo-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200';
 
+        const canRemove = mode === 'mom' && data.children.length > 1;
         let html = data.children.map(child => {
           const isActive = child.id === activeChildId;
           const initial = child.name.slice(0, 1);
           return `
-            <button type="button" data-child-id="${child.id}"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${isActive ? activeColor + ' shadow-xs' : 'bg-white text-slate-600 border-stone-200 hover:bg-stone-50'}">
-              <span class="w-5 h-5 rounded-full ${child.color || 'bg-indigo-500'} text-white text-[10px] font-bold flex items-center justify-center">${escapeHtml(initial)}</span>
-              <span>${escapeHtml(child.name)}</span>
-              ${child.grade ? `<span class="text-[10px] opacity-70">${escapeHtml(child.grade)}</span>` : ''}
-            </button>
+            <div class="inline-flex items-center rounded-xl border transition-all ${isActive ? activeColor + ' shadow-xs' : 'bg-white text-slate-600 border-stone-200 hover:bg-stone-50'}">
+              <button type="button" data-child-id="${child.id}"
+                class="inline-flex items-center gap-1.5 ${canRemove ? 'pl-2.5 pr-1.5' : 'px-3'} py-1.5 text-xs font-semibold rounded-l-xl">
+                <span class="w-5 h-5 rounded-full ${child.color || 'bg-indigo-500'} text-white text-[10px] font-bold flex items-center justify-center">${escapeHtml(initial)}</span>
+                <span>${escapeHtml(child.name)}</span>
+                ${child.grade ? `<span class="text-[10px] opacity-70">${escapeHtml(child.grade)}</span>` : ''}
+              </button>
+              ${canRemove ? `
+                <button type="button" data-remove-child-id="${child.id}" title="${escapeHtml(child.name)} 삭제"
+                  class="pr-2 pl-1 py-1.5 text-slate-400 hover:text-rose-600 transition-colors rounded-r-xl" aria-label="${escapeHtml(child.name)} 프로필 삭제">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+              ` : ''}
+            </div>
           `;
         }).join('');
 
@@ -1309,8 +1343,60 @@
         renderAll();
       });
 
+      let pendingRemoveChildId = null;
+
+      function openRemoveChildModal(childId) {
+        if (data.children.length <= 1) {
+          showToast('최소 1명의 아이 프로필이 필요해요.', { type: 'warning' });
+          return;
+        }
+        const child = data.children.find(c => c.id === childId);
+        if (!child) return;
+        pendingRemoveChildId = childId;
+        const taskCount = data.tasks.filter(t => t.childId === childId).length;
+        const msgEl = document.getElementById('remove-child-message');
+        msgEl.innerHTML = `<strong>${escapeHtml(child.name)}</strong> 프로필을 삭제할까요?${taskCount > 0 ? `<br><span class="text-xs text-rose-600 mt-1 inline-block">등록된 공부 일정 ${taskCount}건도 함께 삭제됩니다.</span>` : ''}`;
+        document.getElementById('modal-remove-child').classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      const closeRemoveChildModal = () => {
+        pendingRemoveChildId = null;
+        document.getElementById('modal-remove-child').classList.add('hidden');
+      };
+
+      document.getElementById('btn-close-remove-child').addEventListener('click', closeRemoveChildModal);
+      document.getElementById('btn-cancel-remove-child').addEventListener('click', closeRemoveChildModal);
+      document.getElementById('btn-confirm-remove-child').addEventListener('click', () => {
+        if (!pendingRemoveChildId || data.children.length <= 1) {
+          closeRemoveChildModal();
+          return;
+        }
+        const target = data.children.find(c => c.id === pendingRemoveChildId);
+        const targetName = target ? target.name : '아이';
+        data.children = data.children.filter(c => c.id !== pendingRemoveChildId);
+        data.tasks = data.tasks.filter(t => t.childId !== pendingRemoveChildId);
+        data.postponeLogs = (data.postponeLogs || []).filter(l => l.childId !== pendingRemoveChildId);
+        if (activeChildId === pendingRemoveChildId) {
+          activeChildId = data.children[0].id;
+        }
+        if (lastUndoSnapshot && lastUndoSnapshot.childId === pendingRemoveChildId) {
+          lastUndoSnapshot = null;
+        }
+        resetChildDraft();
+        saveData(data);
+        closeRemoveChildModal();
+        renderAll();
+        showToast(`${targetName} 프로필을 삭제했어요.`);
+      });
+
       // Child tabs delegation
       document.getElementById('child-tabs').addEventListener('click', (e) => {
+        const removeBtn = e.target.closest('[data-remove-child-id]');
+        if (removeBtn) {
+          openRemoveChildModal(removeBtn.getAttribute('data-remove-child-id'));
+          return;
+        }
         const addBtn = e.target.closest('#btn-open-add-child');
         if (addBtn) {
           document.getElementById('modal-add-child').classList.remove('hidden');
@@ -1664,6 +1750,12 @@
       if (sheetApiUrl) {
         pullFromGoogleSheet(true);
       }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && sheetApiUrl && !hasUnsavedChildChanges) {
+          pullFromGoogleSheet(true);
+        }
+      });
     })();
   </script>
 </body>
